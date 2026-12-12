@@ -3,7 +3,7 @@
  * Label Camera (web). Stamps a photo with a label and saves it as a new JPEG.
  *
  * Safeguards (kept from the Android version):
- *  - A preset stamp always carries the amber MANUALLY ENTERED band. No setting hides it.
+ *  - A preset stamp always carries the amber MANUALLY ENTERED line. No setting hides it.
  *  - The saved JPEG is re-encoded from a canvas, so it carries no EXIF GPS or
  *    camera date. Typed values exist only as visible text on the stamp.
  *  - In Live GPS mode, a photo picked from the gallery that was not just taken
@@ -249,7 +249,7 @@ function drawIndiaFlag(ctx, x, y, w, h) {
 function drawStamp(ctx, W, H, label, mapImg) {
   const k = Math.min(W, H) / 1080 * ({ S: 0.8, M: 1, L: 1.2 }[style.size] || 1);
   const margin = 20 * k, padX = 24 * k, padY = 20 * k, gapX = 22 * k;
-  const titleF = 56 * k, bodyF = 37 * k, badgeF = 22 * k, brandF = 19 * k;
+  const titleF = 56 * k, bodyF = 37 * k, badgeF = 26 * k, brandF = 19 * k;
   const boxW = W - 2 * margin;
   const mapS = mapImg ? Math.round(Math.min(260 * k, boxW * 0.3)) : 0;
   const textOff = mapS ? mapS + gapX : 0;
@@ -266,7 +266,7 @@ function drawStamp(ctx, W, H, label, mapImg) {
   ctx.font = `400 ${bodyF}px ${SANS}`;
   const bodyLines = label.lines.flatMap(l => wrap(ctx, l, innerW, 2));
 
-  const badgeH = label.badge ? badgeF * 1.55 : 0;
+  const badgeH = label.badge ? badgeF * 1.4 + padY * 0.6 : 0;
   const titleLH = titleF * 1.2, bodyLH = bodyF * 1.3;
   const textH = titleLines.length * titleLH + 4 * k + bodyLines.length * bodyLH;
   const bodyH = Math.max(textH, mapS);
@@ -280,19 +280,20 @@ function drawStamp(ctx, W, H, label, mapImg) {
   ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
   ctx.fill();
 
-  ctx.save();
-  roundRect(ctx, x, y, boxW, boxH, r); ctx.clip();
+  // The notice sits on the box's own see-through background, in amber text,
+  // with a thin amber rule under it. It is always drawn for preset stamps.
   if (label.badge) {
-    ctx.fillStyle = '#F59E0B';
-    ctx.fillRect(x, y, boxW, badgeH);
-    ctx.fillStyle = '#111111';
+    const mid = y + padY * 0.6 + badgeH / 2;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = `700 ${brandF}px ${MONO}`;
-    ctx.fillText(BRAND, x + boxW - padX - brandW, y + badgeH / 2 + brandF * 0.36);
+    ctx.fillText(BRAND, x + boxW - padX - brandW, mid + brandF * 0.36);
+    ctx.fillStyle = '#FBBF24';
     ctx.font = `700 ${badgeF}px ${MONO}`;
     const t = wrap(ctx, label.badge, boxW - 2 * padX - brandW - 20 * k, 1)[0];
-    ctx.fillText(t, x + padX, y + badgeH / 2 + badgeF * 0.36);
+    ctx.fillText(t, x + padX, mid + badgeF * 0.36);
+    ctx.fillStyle = 'rgba(251,191,36,0.55)';
+    ctx.fillRect(x + padX, y + padY * 0.6 + badgeH + 2 * k, boxW - 2 * padX, Math.max(1, 2 * k));
   }
-  ctx.restore();
 
   const top = y + badgeH + padY;
   if (mapS) {
