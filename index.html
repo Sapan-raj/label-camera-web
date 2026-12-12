@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1E3A8A">
+  <title>Label Camera</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <img src="icon.svg" alt="" class="logo">
+    <h1>Label Camera</h1>
+    <button id="btnStyle" class="ghost" type="button" aria-label="Stamp style">Style</button>
+  </header>
+
+  <main>
+    <section class="card">
+      <label class="lbl" for="modeSelect">Stamp mode</label>
+      <div class="row">
+        <select id="modeSelect"></select>
+        <button id="btnPresets" type="button" class="secondary">Presets</button>
+      </div>
+      <p id="modeInfo" class="hint"></p>
+    </section>
+
+    <section class="card actions">
+      <button id="btnCamera" type="button" class="big primary">📷 Take photo</button>
+      <input id="camInput" type="file" accept="image/*" capture="environment" hidden>
+      <label class="big secondary" for="galInput">
+        <span>🖼️ Choose from gallery</span>
+        <input id="galInput" type="file" accept="image/*" multiple hidden>
+      </label>
+    </section>
+
+    <section id="results" class="results" aria-live="polite"></section>
+
+    <p class="notice">
+      Preset stamps hold text <strong>you typed</strong>. They always carry the amber
+      <strong>MANUALLY ENTERED</strong> band, and the saved image has no GPS or camera-time
+      metadata. They are labels, not location or attendance records.
+    </p>
+  </main>
+
+  <!-- In-page camera (computers / webcams) -->
+  <dialog id="dlgCamera" class="camdlg">
+    <div class="dlg-head">
+      <h2>Camera</h2>
+      <button type="button" class="ghost" data-close>Cancel</button>
+    </div>
+    <video id="camVideo" autoplay playsinline muted></video>
+    <p id="camError" class="error" role="alert"></p>
+    <div class="row">
+      <button id="btnSwitchCam" type="button" class="secondary">Switch camera</button>
+      <button id="btnShutter" type="button" class="primary shutter">Capture</button>
+    </div>
+  </dialog>
+
+  <!-- Presets list -->
+  <dialog id="dlgPresets">
+    <div class="dlg-head">
+      <h2>Label presets</h2>
+      <button type="button" class="ghost" data-close>Close</button>
+    </div>
+    <ul id="presetList" class="plist"></ul>
+    <div class="row wrap">
+      <button id="btnNewPreset" type="button" class="primary">+ New preset</button>
+      <button id="btnExport" type="button" class="secondary">Back up</button>
+      <label class="secondary btnlike" for="importInput">Restore
+        <input id="importInput" type="file" accept="application/json,.json" hidden>
+      </label>
+    </div>
+  </dialog>
+
+  <!-- Preset editor -->
+  <dialog id="dlgEditor">
+    <form id="editorForm" method="dialog" novalidate>
+      <div class="dlg-head">
+        <h2 id="editorTitle">New preset</h2>
+        <button type="button" class="ghost" data-close>Cancel</button>
+      </div>
+      <canvas id="editorPreview" class="preview" width="1080" height="720"></canvas>
+
+      <label class="lbl" for="fName">Preset name *</label>
+      <input id="fName" required maxlength="40" placeholder="e.g. Site visit – Block A">
+
+      <label class="lbl" for="fPlace">Place (stamp title) *</label>
+      <input id="fPlace" required maxlength="80" placeholder="e.g. Sheikhpura, Bihar, India">
+
+      <label class="lbl" for="fAddress">Address</label>
+      <textarea id="fAddress" rows="2" maxlength="200" placeholder="Street, area, PIN"></textarea>
+
+      <div class="grid2">
+        <div>
+          <label class="lbl" for="fLat">Latitude (optional)</label>
+          <input id="fLat" inputmode="decimal" placeholder="25.113295">
+        </div>
+        <div>
+          <label class="lbl" for="fLon">Longitude (optional)</label>
+          <input id="fLon" inputmode="decimal" placeholder="85.682730">
+        </div>
+      </div>
+
+      <label class="check"><input id="fUseNow" type="checkbox"> Use the current date and time when the photo is stamped</label>
+      <div id="fixedWhen" class="grid3">
+        <div>
+          <label class="lbl" for="fDate">Date</label>
+          <input id="fDate" type="date">
+        </div>
+        <div>
+          <label class="lbl" for="fTime">Time</label>
+          <input id="fTime" type="time">
+        </div>
+        <div>
+          <label class="lbl" for="fOffset">GMT offset</label>
+          <input id="fOffset" placeholder="+05:30" maxlength="6">
+        </div>
+      </div>
+
+      <label class="lbl" for="fNote">Note line (optional)</label>
+      <input id="fNote" maxlength="80" placeholder="e.g. Inspection – Phase 2">
+
+      <p id="editorError" class="error" role="alert"></p>
+      <div class="row end">
+        <button type="submit" class="primary">Save preset</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Stamp style -->
+  <dialog id="dlgStyle">
+    <div class="dlg-head">
+      <h2>Stamp style</h2>
+      <button type="button" class="ghost" data-close>Done</button>
+    </div>
+    <label class="lbl" for="sSize">Text size</label>
+    <select id="sSize">
+      <option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option>
+    </select>
+    <label class="lbl" for="sPos">Position</label>
+    <select id="sPos">
+      <option value="bottom">Bottom</option><option value="top">Top</option>
+    </select>
+    <label class="lbl" for="sDate">Date style</label>
+    <select id="sDate">
+      <option value="long">Sat, 12 Dec 2026</option>
+      <option value="dmy">12/12/2026</option>
+      <option value="iso">2026-12-12</option>
+    </select>
+    <label class="lbl" for="sClock">Clock</label>
+    <select id="sClock">
+      <option value="12">12-hour (12:21 PM)</option><option value="24">24-hour (12:21)</option>
+    </select>
+    <label class="lbl" for="sLiveTitle">Title in Live GPS mode</label>
+    <input id="sLiveTitle" maxlength="80" placeholder="Live location">
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
