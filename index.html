@@ -146,6 +146,7 @@
     </select>
     <label class="lbl" for="sDate">Date style</label>
     <select id="sDate">
+      <option value="full">Saturday, 12/12/2026</option>
       <option value="long">Sat, 12 Dec 2026</option>
       <option value="dmy">12/12/2026</option>
       <option value="iso">2026-12-12</option>
@@ -153,6 +154,14 @@
     <label class="lbl" for="sClock">Clock</label>
     <select id="sClock">
       <option value="12">12-hour (12:21 PM)</option><option value="24">24-hour (12:21)</option>
+    </select>
+    <label class="lbl" for="sMap">Map thumbnail</label>
+    <select id="sMap">
+      <option value="on">Show (needs internet; OpenStreetMap)</option><option value="off">Hide</option>
+    </select>
+    <label class="lbl" for="sFlag">Flag after the place name</label>
+    <select id="sFlag">
+      <option value="IN">India</option><option value="none">No flag</option>
     </select>
     <label class="lbl" for="sLiveTitle">Title in Live GPS mode</label>
     <input id="sLiveTitle" maxlength="80" placeholder="Live location">

@@ -1,5 +1,5 @@
 // Offline cache so the app opens without signal once it has been loaded.
-const CACHE = 'label-camera-v2';
+const CACHE = 'label-camera-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {

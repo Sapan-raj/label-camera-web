@@ -17,7 +17,10 @@ const MAX_SIDE = 4096;          // keeps phones from running out of memory
 const FRESH_MS = 3 * 60 * 1000; // a file newer than this counts as "just taken"
 
 const LS = { presets: 'lc.presets', active: 'lc.active', style: 'lc.style' };
-const DEFAULT_STYLE = { size: 'M', pos: 'bottom', date: 'long', clock: '12', liveTitle: '' };
+const DEFAULT_STYLE = { size: 'M', pos: 'bottom', date: 'full', clock: '12', liveTitle: '', map: 'on', flag: 'IN' };
+// Stamps must not claim to come from another camera app.
+const BLOCKED = /gps\s*map\s*cam|captured\s+by|geo\s*tag\s*cam|timestamp\s*cam/i;
+const clean = t => (BLOCKED.test(String(t || '')) ? '' : String(t || '').trim());
 
 const $ = sel => document.querySelector(sel);
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
@@ -57,7 +60,9 @@ function formatWhen(p, offsetMin) {
   const dt = new Date(Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi));
   const wd = dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
   const mon = dt.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
-  const date = style.date === 'dmy' ? `${pad(p.d)}/${pad(p.mo)}/${p.y}`
+  const wdLong = dt.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+  const date = style.date === 'full' ? `${wdLong}, ${pad(p.d)}/${pad(p.mo)}/${p.y}`
+    : style.date === 'dmy' ? `${pad(p.d)}/${pad(p.mo)}/${p.y}`
     : style.date === 'iso' ? `${p.y}-${pad(p.mo)}-${pad(p.d)}`
     : `${wd}, ${pad(p.d)} ${mon} ${p.y}`;
   const time = style.clock === '24' ? `${pad(p.h)}:${pad(p.mi)}`
@@ -75,11 +80,15 @@ const coordLine = (lat, lon) => `Lat ${lat.toFixed(6)}°  Long ${lon.toFixed(6)}
 
 /** What to print for the active mode. `opts.late` marks a gallery photo in Live mode. */
 function buildLabel(preset, opts = {}) {
+  const flag = style.flag === 'IN' ? 'IN' : null;
   if (preset) {
     const lines = [];
-    if (preset.address) lines.push(preset.address);
+    let coords = null;
+    const address = clean(preset.address);
+    if (address) lines.push(address);
     if (preset.lat !== '' && preset.lon !== '' && preset.lat != null && preset.lon != null) {
-      lines.push(coordLine(Number(preset.lat), Number(preset.lon)));
+      coords = { lat: Number(preset.lat), lon: Number(preset.lon) };
+      lines.push(coordLine(coords.lat, coords.lon));
     }
     if (preset.useNow) {
       const n = nowParts();
@@ -89,19 +98,22 @@ function buildLabel(preset, opts = {}) {
       const [h, mi] = preset.time.split(':').map(Number);
       lines.push(formatWhen({ y, mo, d, h, mi }, parseOffset(preset.offset) ?? 0));
     }
-    if (preset.note) lines.push(preset.note);
-    return { badge: BADGE, title: preset.place, lines };
+    const note = clean(preset.note);
+    if (note) lines.push(note);
+    return { badge: BADGE, title: clean(preset.place) || 'Place', lines, coords, flag };
   }
   const lines = [];
+  let coords = null;
   if (gps.fix) {
+    coords = { lat: gps.fix.lat, lon: gps.fix.lon };
     lines.push(coordLine(gps.fix.lat, gps.fix.lon));
-    if (gps.fix.acc != null) lines.push(`Accuracy ±${Math.round(gps.fix.acc)} m (device browser)`);
+    if (gps.fix.acc != null) lines.push(`Accuracy \u00B1${Math.round(gps.fix.acc)} m (device browser)`);
   } else {
     lines.push('Location unavailable');
   }
   const n = nowParts();
   lines.push(formatWhen(n.parts, n.offset));
-  return { badge: opts.late ? LATE_BADGE : null, title: style.liveTitle.trim() || 'Live location', lines };
+  return { badge: opts.late ? LATE_BADGE : null, title: clean(style.liveTitle) || 'Live location', lines, coords, flag };
 }
 
 /* ---------------- drawing ---------------- */
@@ -139,58 +151,181 @@ function wrap(ctx, text, maxW, maxLines) {
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 const MONO = 'ui-monospace, "Roboto Mono", Menlo, Consolas, monospace';
 
-function drawStamp(ctx, W, H, label) {
-  const k = Math.min(W, H) / 1080 * ({ S: 0.8, M: 1, L: 1.25 }[style.size] || 1);
-  const margin = 22 * k, padX = 26 * k, padY = 20 * k;
-  const titleF = 44 * k, bodyF = 30 * k, badgeF = 24 * k, brandF = 20 * k;
-  const boxW = W - 2 * margin, innerW = boxW - 2 * padX;
+/* ---- map thumbnail (OpenStreetMap tiles, credited on the map) ---- */
+
+const MAP_ZOOM = 16, MAP_PX = 384;
+const mapCache = new Map();
+
+function loadTile(z, x, y) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const t = setTimeout(() => { img.src = ''; rej(new Error('timeout')); }, 8000);
+    img.onload = () => { clearTimeout(t); res(img); };
+    img.onerror = () => { clearTimeout(t); rej(new Error('tile')); };
+    img.src = `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  });
+}
+
+function drawPin(ctx, x, y, s) { // tip of the pin at (x, y)
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#D92D20'; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = s * 0.08;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-s * 0.15, -s * 0.45, -s * 0.5, -s * 0.6, -s * 0.5, -s * 0.95);
+  ctx.arc(0, -s * 0.95, s * 0.5, Math.PI, 0);
+  ctx.bezierCurveTo(s * 0.5, -s * 0.6, s * 0.15, -s * 0.45, 0, 0);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#7A0F0A';
+  ctx.beginPath(); ctx.arc(0, -s * 0.95, s * 0.18, 0, 2 * Math.PI); ctx.fill();
+  ctx.restore();
+}
+
+async function buildMap(lat, lon) {
+  const n = 2 ** MAP_ZOOM, S = MAP_PX;
+  const latR = Math.max(-85, Math.min(85, lat)) * Math.PI / 180;
+  const px = (lon + 180) / 360 * n * 256;
+  const py = (1 - Math.log(Math.tan(latR) + 1 / Math.cos(latR)) / Math.PI) / 2 * n * 256;
+  const x0 = px - S / 2, y0 = py - S / 2;
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#DDE3EA'; ctx.fillRect(0, 0, S, S);
+  const jobs = [];
+  for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + S - 1) / 256); tx++) {
+    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + S - 1) / 256); ty++) {
+      if (ty < 0 || ty >= n) continue;
+      jobs.push(loadTile(MAP_ZOOM, ((tx % n) + n) % n, ty).then(img => ctx.drawImage(img, tx * 256 - x0, ty * 256 - y0)));
+    }
+  }
+  await Promise.all(jobs);
+  drawPin(ctx, S / 2, S / 2, 46);
+  ctx.font = `600 15px ${SANS}`;
+  const credit = '\u00A9 OpenStreetMap';
+  const cw = ctx.measureText(credit).width;
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(S - cw - 12, S - 24, cw + 12, 24);
+  ctx.fillStyle = '#333'; ctx.fillText(credit, S - cw - 6, S - 7);
+  return c;
+}
+
+/** Map canvas for the point, or null when offline / tiles unavailable. Cached. */
+function loadMap(coords) {
+  if (!coords || style.map === 'off') return Promise.resolve(null);
+  const key = coords.lat.toFixed(5) + ',' + coords.lon.toFixed(5);
+  if (!mapCache.has(key)) {
+    const job = buildMap(coords.lat, coords.lon).catch(() => null);
+    mapCache.set(key, job);
+    job.then(m => { if (!m) mapCache.delete(key); });
+  }
+  return mapCache.get(key);
+}
+
+/* ---- flag ---- */
+
+function drawIndiaFlag(ctx, x, y, w, h) {
+  const s = h / 3;
+  ctx.save();
+  ctx.fillStyle = '#FF9933'; ctx.fillRect(x, y, w, s);
+  ctx.fillStyle = '#FFFFFF'; ctx.fillRect(x, y + s, w, s);
+  ctx.fillStyle = '#138808'; ctx.fillRect(x, y + 2 * s, w, s);
+  const cx = x + w / 2, cy = y + 1.5 * s, r = s * 0.42;
+  ctx.strokeStyle = '#000080';
+  ctx.lineWidth = Math.max(1, r * 0.14);
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.stroke();
+  ctx.lineWidth = Math.max(0.6, r * 0.06);
+  ctx.beginPath();
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12;
+    ctx.moveTo(cx, cy); ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = Math.max(1, h * 0.03);
+  ctx.strokeRect(x, y, w, h);
+  ctx.restore();
+}
+
+/* ---- the stamp ---- */
+
+function drawStamp(ctx, W, H, label, mapImg) {
+  const k = Math.min(W, H) / 1080 * ({ S: 0.8, M: 1, L: 1.2 }[style.size] || 1);
+  const margin = 20 * k, padX = 24 * k, padY = 20 * k, gapX = 22 * k;
+  const titleF = 56 * k, bodyF = 37 * k, badgeF = 22 * k, brandF = 19 * k;
+  const boxW = W - 2 * margin;
+  const mapS = mapImg ? Math.round(Math.min(260 * k, boxW * 0.3)) : 0;
+  const textOff = mapS ? mapS + gapX : 0;
+  const innerW = boxW - 2 * padX - textOff;
+  const flagH = titleF * 0.7, flagW = flagH * 1.5, flagGap = 16 * k;
 
   ctx.font = `700 ${brandF}px ${MONO}`;
   const brandW = ctx.measureText(BRAND).width;
+  const brandInBadge = !!label.badge;
 
-  ctx.font = `700 ${titleF}px ${SANS}`;
-  const titleLines = wrap(ctx, label.title, innerW - brandW - 16 * k, 2);
+  ctx.font = `500 ${titleF}px ${SANS}`;
+  const titleMax = innerW - (label.flag ? flagW + flagGap : 0) - (brandInBadge ? 0 : brandW + 14 * k);
+  const titleLines = wrap(ctx, label.title, titleMax, 2);
   ctx.font = `400 ${bodyF}px ${SANS}`;
   const bodyLines = label.lines.flatMap(l => wrap(ctx, l, innerW, 2));
 
-  const badgeH = label.badge ? badgeF * 1.9 : 0;
-  const titleLH = titleF * 1.22, bodyLH = bodyF * 1.38;
-  const boxH = badgeH + padY + titleLines.length * titleLH + 6 * k + bodyLines.length * bodyLH + padY;
+  const badgeH = label.badge ? badgeF * 1.55 : 0;
+  const titleLH = titleF * 1.2, bodyLH = bodyF * 1.3;
+  const textH = titleLines.length * titleLH + 4 * k + bodyLines.length * bodyLH;
+  const bodyH = Math.max(textH, mapS);
+  const boxH = badgeH + padY + bodyH + padY;
   const x = margin, y = style.pos === 'top' ? margin : H - margin - boxH;
-  const r = 18 * k;
+  const r = 16 * k;
 
   ctx.save();
   ctx.textBaseline = 'alphabetic';
   roundRect(ctx, x, y, boxW, boxH, r);
-  ctx.fillStyle = 'rgba(8, 14, 32, 0.62)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
   ctx.fill();
 
-  let cy = y;
+  ctx.save();
+  roundRect(ctx, x, y, boxW, boxH, r); ctx.clip();
   if (label.badge) {
-    ctx.save();
-    roundRect(ctx, x, y, boxW, boxH, r); ctx.clip();
     ctx.fillStyle = '#F59E0B';
     ctx.fillRect(x, y, boxW, badgeH);
     ctx.fillStyle = '#111111';
+    ctx.font = `700 ${brandF}px ${MONO}`;
+    ctx.fillText(BRAND, x + boxW - padX - brandW, y + badgeH / 2 + brandF * 0.36);
     ctx.font = `700 ${badgeF}px ${MONO}`;
-    const t = wrap(ctx, label.badge, innerW, 1)[0];
+    const t = wrap(ctx, label.badge, boxW - 2 * padX - brandW - 20 * k, 1)[0];
     ctx.fillText(t, x + padX, y + badgeH / 2 + badgeF * 0.36);
-    ctx.restore();
-    cy += badgeH;
   }
-  cy += padY;
+  ctx.restore();
 
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.font = `700 ${brandF}px ${MONO}`;
-  ctx.fillText(BRAND, x + boxW - padX - brandW, cy + brandF);
+  const top = y + badgeH + padY;
+  if (mapS) {
+    const mx = x + padX, my = top + (bodyH - mapS) / 2;
+    ctx.save();
+    roundRect(ctx, mx, my, mapS, mapS, 10 * k); ctx.clip();
+    ctx.drawImage(mapImg, mx, my, mapS, mapS);
+    ctx.restore();
+  }
 
+  const tx = x + padX + textOff;
+  if (!brandInBadge) {
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = `700 ${brandF}px ${MONO}`;
+    ctx.fillText(BRAND, x + boxW - padX - brandW, top + brandF);
+  }
+  let cy = top + (bodyH - textH) / 2;
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 ${titleF}px ${SANS}`;
-  for (const l of titleLines) { cy += titleLH; ctx.fillText(l, x + padX, cy - titleF * 0.22); }
-  cy += 6 * k;
+  ctx.font = `500 ${titleF}px ${SANS}`;
+  titleLines.forEach((l, i) => {
+    cy += titleLH;
+    const base = cy - titleF * 0.24;
+    ctx.fillText(l, tx, base);
+    if (label.flag && i === titleLines.length - 1) {
+      const fx = tx + ctx.measureText(l).width + flagGap;
+      drawIndiaFlag(ctx, fx, base - titleF * 0.68, flagW, flagH);
+      ctx.fillStyle = '#FFFFFF';
+    }
+  });
+  cy += 4 * k;
   ctx.font = `400 ${bodyF}px ${SANS}`;
-  ctx.fillStyle = 'rgba(255,255,255,0.93)';
-  for (const l of bodyLines) { cy += bodyLH; ctx.fillText(l, x + padX, cy - bodyF * 0.32); }
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  for (const l of bodyLines) { cy += bodyLH; ctx.fillText(l, tx, cy - bodyF * 0.28); }
   ctx.restore();
 }
 
@@ -222,7 +357,8 @@ async function stampFile(file, fromCamera) {
   const preset = activePreset();
   const late = !preset && !(fromCamera && Date.now() - file.lastModified < FRESH_MS);
   const label = buildLabel(preset, { late });
-  drawStamp(ctx, W, H, label);
+  const map = await loadMap(label.coords);
+  drawStamp(ctx, W, H, label, map);
   const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.92));
   if (!blob) throw new Error('Could not create the image (out of memory?).');
   return { blob, name: fileName(label) };
@@ -447,6 +583,7 @@ function readForm(strict) {
   }
   if (!p.name) return { error: 'Give the preset a name.' };
   if (!p.place) return { error: 'Type the place for the stamp title.' };
+  if ([p.place, p.address, p.note].some(t => BLOCKED.test(t))) return { error: 'The stamp can\u2019t name another camera app (e.g. "GPS Map Camera" or "Captured by…").' };
   if (lat.error) return { error: 'Latitude must be a number between -90 and 90.' };
   if (lon.error) return { error: 'Longitude must be a number between -180 and 180.' };
   if (lat.empty !== lon.empty) return { error: 'Fill in both latitude and longitude, or leave both empty.' };
@@ -460,12 +597,19 @@ function readForm(strict) {
 
 function syncWhen() { $('#fixedWhen').style.display = $('#fUseNow').checked ? 'none' : ''; }
 
+let previewToken = 0;
 function drawEditorPreview() {
+  const token = ++previewToken;
   const c = $('#editorPreview'), ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, c.width, c.height);
-  g.addColorStop(0, '#5A7BB5'); g.addColorStop(0.55, '#7D9A6B'); g.addColorStop(1, '#3E5A3A');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
-  drawStamp(ctx, c.width, c.height, buildLabel(readForm(false).preset));
+  const label = buildLabel(readForm(false).preset);
+  const render = map => {
+    const g = ctx.createLinearGradient(0, 0, c.width, c.height);
+    g.addColorStop(0, '#5A7BB5'); g.addColorStop(0.55, '#7D9A6B'); g.addColorStop(1, '#3E5A3A');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
+    drawStamp(ctx, c.width, c.height, label, map);
+  };
+  render(null);
+  loadMap(label.coords).then(m => { if (m && token === previewToken) render(m); });
 }
 
 /* ---------------- backup / restore ---------------- */
@@ -537,7 +681,7 @@ function init() {
     if (!editing) setActive(r.preset.id);
   });
 
-  const styleFields = { '#sSize': 'size', '#sPos': 'pos', '#sDate': 'date', '#sClock': 'clock', '#sLiveTitle': 'liveTitle' };
+  const styleFields = { '#sSize': 'size', '#sPos': 'pos', '#sDate': 'date', '#sClock': 'clock', '#sLiveTitle': 'liveTitle', '#sMap': 'map', '#sFlag': 'flag' };
   for (const [sel, key] of Object.entries(styleFields)) {
     $(sel).value = style[key];
     $(sel).addEventListener('input', e => { style[key] = e.target.value; save(LS.style, style); });
