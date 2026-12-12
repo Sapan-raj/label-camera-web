@@ -10,7 +10,6 @@
  */
 
 const LATE_BADGE = 'STAMPED LATER – photo time not verified';
-const BRAND = 'Label Camera';
 const MAX_SIDE = 4096;          // keeps phones from running out of memory
 const FRESH_MS = 3 * 60 * 1000; // a file newer than this counts as "just taken"
 
@@ -242,51 +241,18 @@ function drawIndiaFlag(ctx, x, y, w, h) {
   ctx.restore();
 }
 
-/* ---- app icon (matches icon.svg) ---- */
-
-function drawAppIcon(ctx, x, y, s) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(s / 512, s / 512);
-  roundRect(ctx, 0, 0, 512, 512, 112);
-  ctx.fillStyle = '#1E3A8A';
-  ctx.fill();
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = 28;
-  ctx.lineJoin = 'round';
-  roundRect(ctx, 96, 150, 320, 230, 40);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(190, 150); ctx.lineTo(214, 110); ctx.lineTo(298, 110); ctx.lineTo(322, 150);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(256, 262, 62, 0, 2 * Math.PI);
-  ctx.stroke();
-  roundRect(ctx, 96, 392, 320, 44, 12);
-  ctx.fillStyle = '#F59E0B';
-  ctx.fill();
-  ctx.restore();
-}
-
 /* ---- the stamp ---- */
 
 function drawStamp(ctx, W, H, label, mapImg) {
   const k = Math.min(W, H) / 1080 * ({ S: 0.8, M: 1, L: 1.2 }[style.size] || 1);
   const margin = 20 * k, padX = 22 * k, padY = 18 * k, panelGap = 14 * k;
-  const titleF = 54 * k, bodyF = 34 * k, badgeF = 24 * k, brandF = 21 * k;
+  const titleF = 54 * k, bodyF = 34 * k, badgeF = 24 * k;
   const totalW = W - 2 * margin;
   const mapS = mapImg ? Math.round(Math.min(270 * k, totalW * 0.27)) : 0;
   const cardX = margin + (mapS ? mapS + panelGap : 0);
   const cardW = totalW - (mapS ? mapS + panelGap : 0);
   const innerW = cardW - 2 * padX;
   const flagH = titleF * 0.68, flagW = flagH * 1.5, flagGap = 14 * k;
-
-  ctx.font = `500 ${brandF}px ${SANS}`;
-  const brandW = ctx.measureText(BRAND).width;
-  const pillH = Math.round(brandF * 2.1);
-  const iconS = Math.round(pillH * 0.72);
-  const pillPadX = 10 * k, pillGap = 8 * k, pillOff = 6 * k;
-  const pillW = pillPadX + iconS + pillGap + brandW + pillPadX;
 
   ctx.font = `500 ${titleF}px ${SANS}`;
   const titleMax = innerW - (label.flag ? flagW + flagGap : 0);
@@ -298,22 +264,11 @@ function drawStamp(ctx, W, H, label, mapImg) {
   const titleLH = titleF * 1.18, bodyLH = bodyF * 1.28;
   const textH = titleLines.length * titleLH + 4 * k + bodyLines.length * bodyLH;
   const cardH = Math.max(badgeH + padY + textH + padY, mapS);
-  const cardY = style.pos === 'top' ? margin + pillH + pillOff : H - margin - cardH;
+  const cardY = style.pos === 'top' ? margin : H - margin - cardH;
   const r = 12 * k;
 
   ctx.save();
   ctx.textBaseline = 'alphabetic';
-
-  // Top-right Label Camera pill tab
-  const pillX = cardX + cardW - pillW;
-  const pillY = cardY - pillH - pillOff;
-  roundRect(ctx, pillX, pillY, pillW, pillH, 8 * k);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
-  ctx.fill();
-  drawAppIcon(ctx, pillX + pillPadX, pillY + (pillH - iconS) / 2, iconS);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `500 ${brandF}px ${SANS}`;
-  ctx.fillText(BRAND, pillX + pillPadX + iconS + pillGap, pillY + pillH / 2 + brandF * 0.35);
 
   // Separate square map card on the left
   if (mapS) {
