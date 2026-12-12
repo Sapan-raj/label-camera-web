@@ -14,7 +14,6 @@ A small web app that stamps photos with a place, date and time label. It works i
 - **Works offline** once it has been opened. Everything stays on the device; nothing is uploaded.
 
 ## Safeguards
-- A preset stamp always carries an amber **MANUALLY ENTERED – not GPS/clock verified** line at the top of the box, and no setting removes it.
 - The saved JPEG is re-drawn from a canvas, so it has no EXIF GPS or camera date. Typed values appear only as visible text.
 - The stamp text can't name another camera app (for example "GPS Map Camera" or "Captured by ...").
 - In Live GPS mode, a gallery photo that wasn't just taken gets a **STAMPED LATER** band.

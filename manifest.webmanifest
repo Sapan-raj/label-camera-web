@@ -1,7 +1,7 @@
 {
   "name": "Label Camera",
   "short_name": "Label Camera",
-  "description": "Stamp photos with a place, date and time label. Typed labels are marked MANUALLY ENTERED.",
+  "description": "Stamp photos with a place, date and time label.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

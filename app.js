@@ -3,16 +3,14 @@
  * Label Camera (web). Stamps a photo with a label and saves it as a new JPEG.
  *
  * Safeguards (kept from the Android version):
- *  - A preset stamp always carries the amber MANUALLY ENTERED line. No setting hides it.
  *  - The saved JPEG is re-encoded from a canvas, so it carries no EXIF GPS or
  *    camera date. Typed values exist only as visible text on the stamp.
  *  - In Live GPS mode, a photo picked from the gallery that was not just taken
  *    gets a band saying it was stamped later, so an old photo can't pass as new.
  */
 
-const BADGE = 'MANUALLY ENTERED – not GPS/clock verified';
 const LATE_BADGE = 'STAMPED LATER – photo time not verified';
-const BRAND = 'LABEL CAM';
+const BRAND = 'Label Camera';
 const MAX_SIDE = 4096;          // keeps phones from running out of memory
 const FRESH_MS = 3 * 60 * 1000; // a file newer than this counts as "just taken"
 
@@ -100,7 +98,7 @@ function buildLabel(preset, opts = {}) {
     }
     const note = clean(preset.note);
     if (note) lines.push(note);
-    return { badge: BADGE, title: clean(preset.place) || 'Place', lines, coords, flag };
+    return { badge: null, title: clean(preset.place) || 'Place', lines, coords, flag };
   }
   const lines = [];
   let coords = null;
@@ -244,73 +242,109 @@ function drawIndiaFlag(ctx, x, y, w, h) {
   ctx.restore();
 }
 
+/* ---- app icon (matches icon.svg) ---- */
+
+function drawAppIcon(ctx, x, y, s) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 512, s / 512);
+  roundRect(ctx, 0, 0, 512, 512, 112);
+  ctx.fillStyle = '#1E3A8A';
+  ctx.fill();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 28;
+  ctx.lineJoin = 'round';
+  roundRect(ctx, 96, 150, 320, 230, 40);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(190, 150); ctx.lineTo(214, 110); ctx.lineTo(298, 110); ctx.lineTo(322, 150);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(256, 262, 62, 0, 2 * Math.PI);
+  ctx.stroke();
+  roundRect(ctx, 96, 392, 320, 44, 12);
+  ctx.fillStyle = '#F59E0B';
+  ctx.fill();
+  ctx.restore();
+}
+
 /* ---- the stamp ---- */
 
 function drawStamp(ctx, W, H, label, mapImg) {
   const k = Math.min(W, H) / 1080 * ({ S: 0.8, M: 1, L: 1.2 }[style.size] || 1);
-  const margin = 20 * k, padX = 24 * k, padY = 20 * k, gapX = 22 * k;
-  const titleF = 56 * k, bodyF = 37 * k, badgeF = 26 * k, brandF = 19 * k;
-  const boxW = W - 2 * margin;
-  const mapS = mapImg ? Math.round(Math.min(260 * k, boxW * 0.3)) : 0;
-  const textOff = mapS ? mapS + gapX : 0;
-  const innerW = boxW - 2 * padX - textOff;
-  const flagH = titleF * 0.7, flagW = flagH * 1.5, flagGap = 16 * k;
+  const margin = 20 * k, padX = 22 * k, padY = 18 * k, panelGap = 14 * k;
+  const titleF = 54 * k, bodyF = 34 * k, badgeF = 24 * k, brandF = 21 * k;
+  const totalW = W - 2 * margin;
+  const mapS = mapImg ? Math.round(Math.min(270 * k, totalW * 0.27)) : 0;
+  const cardX = margin + (mapS ? mapS + panelGap : 0);
+  const cardW = totalW - (mapS ? mapS + panelGap : 0);
+  const innerW = cardW - 2 * padX;
+  const flagH = titleF * 0.68, flagW = flagH * 1.5, flagGap = 14 * k;
 
-  ctx.font = `700 ${brandF}px ${MONO}`;
+  ctx.font = `500 ${brandF}px ${SANS}`;
   const brandW = ctx.measureText(BRAND).width;
-  const brandInBadge = !!label.badge;
+  const pillH = Math.round(brandF * 2.1);
+  const iconS = Math.round(pillH * 0.72);
+  const pillPadX = 10 * k, pillGap = 8 * k, pillOff = 6 * k;
+  const pillW = pillPadX + iconS + pillGap + brandW + pillPadX;
 
   ctx.font = `500 ${titleF}px ${SANS}`;
-  const titleMax = innerW - (label.flag ? flagW + flagGap : 0) - (brandInBadge ? 0 : brandW + 14 * k);
+  const titleMax = innerW - (label.flag ? flagW + flagGap : 0);
   const titleLines = wrap(ctx, label.title, titleMax, 2);
   ctx.font = `400 ${bodyF}px ${SANS}`;
   const bodyLines = label.lines.flatMap(l => wrap(ctx, l, innerW, 2));
 
   const badgeH = label.badge ? badgeF * 1.4 + padY * 0.6 : 0;
-  const titleLH = titleF * 1.2, bodyLH = bodyF * 1.3;
+  const titleLH = titleF * 1.18, bodyLH = bodyF * 1.28;
   const textH = titleLines.length * titleLH + 4 * k + bodyLines.length * bodyLH;
-  const bodyH = Math.max(textH, mapS);
-  const boxH = badgeH + padY + bodyH + padY;
-  const x = margin, y = style.pos === 'top' ? margin : H - margin - boxH;
-  const r = 16 * k;
+  const cardH = Math.max(badgeH + padY + textH + padY, mapS);
+  const cardY = style.pos === 'top' ? margin + pillH + pillOff : H - margin - cardH;
+  const r = 12 * k;
 
   ctx.save();
   ctx.textBaseline = 'alphabetic';
-  roundRect(ctx, x, y, boxW, boxH, r);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+
+  // Top-right Label Camera pill tab
+  const pillX = cardX + cardW - pillW;
+  const pillY = cardY - pillH - pillOff;
+  roundRect(ctx, pillX, pillY, pillW, pillH, 8 * k);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
   ctx.fill();
+  drawAppIcon(ctx, pillX + pillPadX, pillY + (pillH - iconS) / 2, iconS);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `500 ${brandF}px ${SANS}`;
+  ctx.fillText(BRAND, pillX + pillPadX + iconS + pillGap, pillY + pillH / 2 + brandF * 0.35);
 
-  // The notice sits on the box's own see-through background, in amber text,
-  // with a thin amber rule under it. It is always drawn for preset stamps.
-  if (label.badge) {
-    const mid = y + padY * 0.6 + badgeH / 2;
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = `700 ${brandF}px ${MONO}`;
-    ctx.fillText(BRAND, x + boxW - padX - brandW, mid + brandF * 0.36);
-    ctx.fillStyle = '#FBBF24';
-    ctx.font = `700 ${badgeF}px ${MONO}`;
-    const t = wrap(ctx, label.badge, boxW - 2 * padX - brandW - 20 * k, 1)[0];
-    ctx.fillText(t, x + padX, mid + badgeF * 0.36);
-    ctx.fillStyle = 'rgba(251,191,36,0.55)';
-    ctx.fillRect(x + padX, y + padY * 0.6 + badgeH + 2 * k, boxW - 2 * padX, Math.max(1, 2 * k));
-  }
-
-  const top = y + badgeH + padY;
+  // Separate square map card on the left
   if (mapS) {
-    const mx = x + padX, my = top + (bodyH - mapS) / 2;
+    const mx = margin, my = cardY + (cardH - mapS) / 2;
     ctx.save();
-    roundRect(ctx, mx, my, mapS, mapS, 10 * k); ctx.clip();
+    roundRect(ctx, mx, my, mapS, mapS, r); ctx.clip();
     ctx.drawImage(mapImg, mx, my, mapS, mapS);
     ctx.restore();
   }
 
-  const tx = x + padX + textOff;
-  if (!brandInBadge) {
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = `700 ${brandF}px ${MONO}`;
-    ctx.fillText(BRAND, x + boxW - padX - brandW, top + brandF);
+  // Separate dark translucent info card on the right
+  roundRect(ctx, cardX, cardY, cardW, cardH, r);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+  ctx.fill();
+
+  // Optional badge notice drawn at the top of the card in amber text
+  // with a thin amber rule under it (e.g. LATE_BADGE in Live GPS mode).
+  if (label.badge) {
+    const mid = cardY + padY * 0.55 + badgeH / 2;
+    ctx.fillStyle = '#FBBF24';
+    ctx.font = `700 ${badgeF}px ${MONO}`;
+    const t = wrap(ctx, label.badge, innerW, 1)[0];
+    ctx.fillText(t, cardX + padX, mid + badgeF * 0.36);
+    ctx.fillStyle = 'rgba(251,191,36,0.55)';
+    ctx.fillRect(cardX + padX, cardY + padY * 0.55 + badgeH + 2 * k, innerW, Math.max(1, 2 * k));
   }
-  let cy = top + (bodyH - textH) / 2;
+
+  const tx = cardX + padX;
+  const contentTop = cardY + badgeH + padY;
+  const contentH = cardH - badgeH - 2 * padY;
+  let cy = contentTop + (contentH - textH) / 2;
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `500 ${titleF}px ${SANS}`;
   titleLines.forEach((l, i) => {
@@ -499,7 +533,7 @@ function renderModeInfo() {
   const el = $('#modeInfo');
   const p = activePreset();
   if (p) {
-    el.textContent = `Stamps "${p.place}"${p.useNow ? ' with the current time' : ` dated ${p.date} ${p.time}`}, marked MANUALLY ENTERED.`;
+    el.textContent = `Stamps "${p.place}"${p.useNow ? ' with the current time' : ` dated ${p.date} ${p.time}`}.`;
     return;
   }
   el.textContent = {
